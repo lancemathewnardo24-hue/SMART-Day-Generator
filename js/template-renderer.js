@@ -53,10 +53,11 @@
     return advCache[key];
   }
   function glyphs(str) { return Array.from(str); }
-  function textWidth(str, weightFont, sizePt) {
+  function textWidth(str, weightFont, sizePt, spacing) {
+    if (spacing === undefined) spacing = LETTER_SPACING;
     var g = glyphs(str), w = 0;
     for (var i = 0; i < g.length; i++) w += glyphAdvance(g[i], weightFont) * sizePt / 100;
-    return w + LETTER_SPACING * sizePt * Math.max(0, g.length - 1);
+    return w + spacing * sizePt * Math.max(0, g.length - 1);
   }
 
   /* Word-wrap into at most maxLines lines. Returns {lines, overflow}. */
@@ -191,9 +192,44 @@
     ctx.restore();
   }
 
+  /* Report subtitle ("MID OF DAY ACTIVITY" in the original PDF).
+     Poppins Medium 34.66 pt, #0398A4, centred on the page, no letter-spacing
+     or kerning adjustments. Measured from the PDF text object. If a custom
+     title is too wide it is scaled down to fit. */
+  var SUBTITLE = {
+    font: '500 100px Poppins, "Segoe UI", Arial, sans-serif',
+    color: '#0398A4',
+    size: 34.6641,
+    baseline: 167.57,
+    centerX: 292.70,            // centre of the original title block (not the page centre)
+    maxWidth: 500
+  };
+  var DEFAULT_SUBTITLE = 'Mid of Day Activity';
+
+  function drawSubtitle(ctx, text, s) {
+    text = (text || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    if (!text) return;
+    var size = SUBTITLE.size;
+    var w = textWidth(text, SUBTITLE.font, size, 0);
+    if (w > SUBTITLE.maxWidth) { size *= SUBTITLE.maxWidth / w; w = SUBTITLE.maxWidth; }
+    ctx.save();
+    ctx.fillStyle = SUBTITLE.color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = SUBTITLE.font.replace('100px', (size * s) + 'px');
+    var g = glyphs(text);
+    var x = (SUBTITLE.centerX - w / 2) * s;
+    for (var i = 0; i < g.length; i++) {
+      ctx.fillText(g[i], x, SUBTITLE.baseline * s);
+      x += glyphAdvance(g[i], SUBTITLE.font) * size / 100 * s;
+    }
+    ctx.restore();
+  }
+
   /* slots: array of 4 {photo, zoom, offX, offY, header, caption}
-     template: loaded Image. Canvas is resized to width x (width*H/W). */
-  function render(canvas, width, template, slots) {
+     template: loaded Image. subtitle: report subtitle text.
+     Canvas is resized to width x (width*H/W). */
+  function render(canvas, width, template, slots, subtitle) {
     var s = width / PAGE.w;
     // Use the template's own pixel aspect so 2481 wide => exactly 3508 high.
     var height = Math.round(width * template.naturalHeight / template.naturalWidth);
@@ -204,6 +240,7 @@
     ctx.imageSmoothingQuality = 'high';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(template, 0, 0, canvas.width, canvas.height);
+    drawSubtitle(ctx, subtitle === undefined ? DEFAULT_SUBTITLE : subtitle, s);
     for (var i = 0; i < 4; i++) {
       var slot = slots[i];
       drawPhoto(ctx, slot, WINDOWS[i], s);
@@ -226,6 +263,12 @@
       document.fonts.add(face);
       return face.load();
     });
+    ['latin', 'latin-ext'].forEach(function (name) {
+      var face = new FontFace('Poppins', 'url(assets/fonts/poppins-' + name + '-500-normal.woff2) format("woff2")',
+        { weight: '500', style: 'normal', unicodeRange: name === 'latin' ? latin : ext });
+      document.fonts.add(face);
+      fontLoads.push(face.load());
+    });
     var tpl = new Promise(function (resolve, reject) {
       var img = new Image();
       img.onload = function () { resolve(img); };
@@ -237,7 +280,7 @@
 
   global.SMART = global.SMART || {};
   global.SMART.Renderer = {
-    PAGE: PAGE, WINDOWS: WINDOWS, TEXT: TEXT,
+    PAGE: PAGE, WINDOWS: WINDOWS, TEXT: TEXT, SUBTITLE: SUBTITLE,
     render: render, loadAssets: loadAssets, layoutText: layoutText
   };
 })(window);

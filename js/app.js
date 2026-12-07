@@ -33,6 +33,30 @@
     if (text) loadingText.textContent = text;
   }
 
+  // Report subtitle state ("Mid of Day Activity" / "Start of Day Activity" / custom)
+  var titleState = { titleId: 'mid', customTitle: '' };
+  var titleSelect = document.getElementById('titleSelect');
+  var customTitle = document.getElementById('customTitle');
+  var customTitleWrap = document.getElementById('customTitleWrap');
+  Cat.titles.forEach(function (t) {
+    var o = document.createElement('option');
+    o.value = t.id; o.textContent = t.label;
+    titleSelect.appendChild(o);
+  });
+  function refreshTitle() {
+    titleSelect.value = titleState.titleId;
+    customTitleWrap.hidden = titleState.titleId !== 'custom';
+  }
+  titleSelect.addEventListener('change', function () {
+    titleState.titleId = titleSelect.value;
+    refreshTitle();
+    redraw();
+  });
+  customTitle.addEventListener('input', function () {
+    titleState.customTitle = customTitle.value;
+    redraw();
+  });
+
   function slotsForRender() {
     return slots.map(function (s) {
       var t = Cat.resolveText(s);
@@ -45,7 +69,7 @@
     if (rafId) cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(function () {
       rafId = 0;
-      R.render(previewCanvas, PREVIEW_WIDTH, template, slotsForRender());
+      R.render(previewCanvas, PREVIEW_WIDTH, template, slotsForRender(), Cat.titleText(titleState));
       updateDownloadState();
     });
   }
@@ -220,11 +244,17 @@
         return;
       }
     }
+    var subtitle = Cat.titleText(titleState);
+    if (!subtitle) {
+      showMessage('The report title is set to Custom — please enter a title.', 'error');
+      customTitle.focus();
+      return;
+    }
     downloadBtn.disabled = true;
     setLoading(true, 'Preparing PNG…');
     // Let the spinner paint before the heavy render.
     setTimeout(function () {
-      X.exportPng(template, slotsForRender()).then(function (r) {
+      X.exportPng(template, slotsForRender(), subtitle).then(function (r) {
         showMessage('Downloaded ' + r.name + ' (' + r.width + ' × ' + r.height + ' px).', 'info');
       }).catch(function () {
         showMessage('The PNG could not be created on this device. Try a smaller browser window or another browser.', 'error');
@@ -245,6 +275,9 @@
       u.error.textContent = '';
       refreshCard(i);
     });
+    titleState.titleId = 'mid'; titleState.customTitle = '';
+    customTitle.value = '';
+    refreshTitle();
     showMessage('');
     redraw();
   }

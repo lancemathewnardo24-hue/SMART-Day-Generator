@@ -27,6 +27,19 @@
     return { header: c.header, caption: c.caption };
   }
 
+  /* Report subtitle options (the line under "SMART SM CEBU (KIOSK)"). */
+  var TITLES = [
+    { id: 'mid',    label: 'Mid of Day Activity',   text: 'Mid of Day Activity' },
+    { id: 'start',  label: 'Start of Day Activity', text: 'Start of Day Activity' },
+    { id: 'custom', label: 'Custom',                text: '' }
+  ];
+
+  function titleText(state) {
+    if (state.titleId === 'custom') return (state.customTitle || '').trim();
+    for (var i = 0; i < TITLES.length; i++) if (TITLES[i].id === state.titleId) return TITLES[i].text;
+    return TITLES[0].text;
+  }
+
   global.SMART = global.SMART || {};
-  global.SMART.Categories = { list: CATEGORIES, byId: byId, resolveText: resolveText };
+  global.SMART.Categories = { list: CATEGORIES, byId: byId, resolveText: resolveText, titles: TITLES, titleText: titleText };
 })(window);

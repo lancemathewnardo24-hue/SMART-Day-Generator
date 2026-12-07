@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SMART SM CEBU — Mid of Day Activity Generator</title>
+  <meta name="description" content="Upload four photos, pick activity categories and download the Mid of Day Activity report as a PNG. Runs entirely in your browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2300a651'/%3E%3Cpath d='M16 7l9 16H7z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <h1>SMART SM CEBU — MID OF DAY ACTIVITY GENERATOR</h1>
+    <p>Upload four photos, choose a category for each, then download the finished report as a PNG. Your photos never leave this device.</p>
+  </header>
+
+  <main class="layout">
+    <section class="editor" aria-label="Photo editor">
+      <div id="cards" class="cards"></div>
+    </section>
+
+    <section class="preview-panel" aria-label="Report preview">
+      <div class="preview-sticky">
+        <div class="preview-head">
+          <h2>Live preview</h2>
+          <span id="loading" class="loading" hidden><span class="spinner" aria-hidden="true"></span><span id="loadingText">Loading…</span></span>
+        </div>
+        <div class="preview-frame">
+          <canvas id="preview" aria-label="Report preview"></canvas>
+        </div>
+        <div id="message" class="message" role="status" aria-live="polite" hidden></div>
+        <div class="actions">
+          <button id="downloadBtn" class="btn primary" type="button" disabled>Download PNG</button>
+          <button id="resetBtn" class="btn secondary" type="button">Reset report</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">All processing happens locally in your browser. Nothing is uploaded or stored.</footer>
+
+  <script src="js/categories.js"></script>
+  <script src="js/image-handler.js"></script>
+  <script src="js/template-renderer.js"></script>
+  <script src="js/png-exporter.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

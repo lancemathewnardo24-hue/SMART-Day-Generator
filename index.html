@@ -16,6 +16,16 @@
 
   <main class="layout">
     <section class="editor" aria-label="Photo editor">
+      <div class="title-panel">
+        <div>
+          <label for="titleSelect">Report title</label>
+          <select id="titleSelect"></select>
+        </div>
+        <div id="customTitleWrap" hidden>
+          <label for="customTitle">Custom title</label>
+          <input type="text" id="customTitle" maxlength="40" placeholder="e.g. End of Day Activity" autocomplete="off">
+        </div>
+      </div>
       <div id="cards" class="cards"></div>
     </section>
 
@@ -37,7 +47,7 @@
     </section>
   </main>
 
-  <footer class="app-footer">Ps. Made by Lans</footer>
+  <footer class="app-footer">All processing happens locally in your browser. Nothing is uploaded or stored.</footer>
 
   <script src="js/categories.js"></script>
   <script src="js/image-handler.js"></script>
