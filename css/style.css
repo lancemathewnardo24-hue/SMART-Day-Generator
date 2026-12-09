@@ -43,6 +43,9 @@ body {
   border-radius: 12px; padding: 12px; margin-bottom: 14px;
 }
 .title-panel [hidden] { display: none; }
+.title-panel .full { grid-column: 1 / -1; }
+.card.wide { grid-column: 1 / -1; }
+.card[hidden] { display: none; }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 
 .card {
@@ -56,7 +59,7 @@ body {
 .card h3 { margin: 0; font-size: .95rem; color: var(--green-dark); }
 .drop {
   position: relative;
-  aspect-ratio: 238 / 200;
+  aspect-ratio: 238 / 200;   /* overridden per template slot in app.js */
   border: 2px dashed #9cc9bb;
   border-radius: 10px;
   background: #f6fbf9;

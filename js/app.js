@@ -1,12 +1,14 @@
-/* UI wiring: four photo cards, live preview, download and reset. */
+/* UI wiring: template selector, photo cards, live preview, download and reset. */
 (function () {
   'use strict';
 
-  var Cat = SMART.Categories, IH = SMART.ImageHandler, R = SMART.Renderer, X = SMART.Exporter;
+  var Cat = SMART.Categories, IH = SMART.ImageHandler, R = SMART.Renderer, X = SMART.Exporter, TPL = SMART.Templates;
   var PREVIEW_WIDTH = 1240;       // preview uses the same renderer at half export size
-  var TITLES = ['Photo 1 (top left)', 'Photo 2 (top right)', 'Photo 3 (bottom left)', 'Photo 4 (bottom right)'];
+  var MAX_SLOTS = 4;
 
-  var template = null;
+  var tpl = TPL.list[0];          // active template definition
+  var template = null;            // its loaded background image
+  var tplToken = 0;               // guards against out-of-order template loads
   var slots = [];
   var ui = [];
   var rafId = 0;
@@ -17,6 +19,9 @@
   var messageEl = document.getElementById('message');
   var loadingEl = document.getElementById('loading');
   var loadingText = document.getElementById('loadingText');
+  var templateSelect = document.getElementById('templateSelect');
+  var appTitle = document.getElementById('appTitle');
+  var introText = document.getElementById('introText');
 
   function newSlot() {
     return { photo: null, zoom: 1, offX: 0.5, offY: 0.5, categoryId: 'uniform', customHeader: '', customCaption: '' };
@@ -43,9 +48,16 @@
     o.value = t.id; o.textContent = t.label;
     titleSelect.appendChild(o);
   });
+  var NUM_WORDS = ['zero', 'one', 'two', 'three', 'four'];
+  function refreshHeading() {
+    var t = (Cat.titleText(titleState) || 'Activity').toUpperCase();
+    appTitle.textContent = 'SMART SM ' + tpl.siteName + ' \u2014 ' + t + ' GENERATOR';
+    introText.textContent = 'Upload ' + NUM_WORDS[tpl.slots.length] + ' photos, choose a category for each, then download the finished report as a PNG. Your photos never leave this device.';
+  }
   function refreshTitle() {
     titleSelect.value = titleState.titleId;
     customTitleWrap.hidden = titleState.titleId !== 'custom';
+    refreshHeading();
   }
   titleSelect.addEventListener('change', function () {
     titleState.titleId = titleSelect.value;
@@ -58,7 +70,7 @@
   });
 
   function slotsForRender() {
-    return slots.map(function (s) {
+    return slots.slice(0, tpl.slots.length).map(function (s) {
       var t = Cat.resolveText(s);
       return { photo: s.photo, zoom: s.zoom, offX: s.offX, offY: s.offY, header: t.header, caption: t.caption };
     });
@@ -69,19 +81,19 @@
     if (rafId) cancelAnimationFrame(rafId);
     rafId = requestAnimationFrame(function () {
       rafId = 0;
-      R.render(previewCanvas, PREVIEW_WIDTH, template, slotsForRender(), Cat.titleText(titleState));
+      R.render(previewCanvas, PREVIEW_WIDTH, tpl, template, slotsForRender(), Cat.titleText(titleState));
       updateDownloadState();
     });
   }
 
   function missingPhotos() {
     var m = [];
-    slots.forEach(function (s, i) { if (!s.photo) m.push(i + 1); });
+    slots.slice(0, tpl.slots.length).forEach(function (s, i) { if (!s.photo) m.push(i + 1); });
     return m;
   }
   function updateDownloadState() {
     downloadBtn.disabled = !template || missingPhotos().length > 0;
-    downloadBtn.title = downloadBtn.disabled ? 'Add all four photos to enable download' : '';
+    downloadBtn.title = downloadBtn.disabled ? 'Add all ' + NUM_WORDS[tpl.slots.length] + ' photos to enable download' : '';
   }
 
   /* ---------- card construction ---------- */
@@ -100,10 +112,10 @@
     var u = {};
     var uid = 'slot' + i;
 
-    u.file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', id: uid + '-file', 'aria-label': TITLES[i] + ' file' });
+    u.file = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp', id: uid + '-file', 'aria-label': 'Photo ' + (i + 1) + ' file' });
     u.hint = el('span', { text: 'Click or drop a photo here\nJPG, PNG or WEBP' });
     u.hint.style.whiteSpace = 'pre-line';
-    u.img = el('img', { alt: TITLES[i] + ' preview' });
+    u.img = el('img', { alt: 'Photo ' + (i + 1) + ' preview' });
     u.img.hidden = true;
     u.drop = el('div', { class: 'drop' }, [u.hint, u.img, u.file]);
 
@@ -138,8 +150,9 @@
 
     u.error = el('div', { class: 'slot-error', role: 'alert' });
 
+    u.title = el('h3', { text: 'Photo ' + (i + 1) });
     u.root = el('article', { class: 'card' }, [
-      el('h3', { text: TITLES[i] }), u.drop, u.btnRow, u.error, catWrap, u.presetText, u.custom, u.adjust
+      u.title, u.drop, u.btnRow, u.error, catWrap, u.presetText, u.custom, u.adjust
     ]);
 
     wireCard(i, u);
@@ -168,6 +181,42 @@
     u.adjust.hidden = !has;
     if (has) u.img.src = s.photo.thumbUrl;
     else u.img.removeAttribute('src');
+  }
+
+  /* Show only the cards the active template has, with its labels and the
+     crop shape of each photo window. */
+  function applyTemplateToCards() {
+    ui.forEach(function (u, i) {
+      var sl = tpl.slots[i];
+      u.root.hidden = !sl;
+      if (!sl) return;
+      u.title.textContent = tpl.slotLabels[i];
+      u.root.classList.toggle('wide', !!sl.wide);
+      u.drop.style.aspectRatio = sl.win.w + ' / ' + sl.win.h;
+      u.file.setAttribute('aria-label', tpl.slotLabels[i] + ' file');
+      u.img.alt = tpl.slotLabels[i] + ' preview';
+    });
+  }
+
+  function setTemplate(id) {
+    var next = TPL.byId(id);
+    var token = ++tplToken;
+    templateSelect.value = next.id;
+    setLoading(true, 'Loading template\u2026');
+    return R.loadAssets(next).then(function (img) {
+      if (token !== tplToken) return;          // a newer choice superseded this one
+      tpl = next; template = img;
+      applyTemplateToCards();
+      refreshHeading();
+      showMessage('');
+      setLoading(false);
+      redraw();
+    }).catch(function (err) {
+      if (token !== tplToken) return;
+      templateSelect.value = tpl.id;           // fall back to the working template
+      setLoading(false);
+      showMessage(err.message + ' If you opened this file directly, serve the folder from a web server or GitHub Pages.', 'error');
+    });
   }
 
   function setPhoto(i, file) {
@@ -237,7 +286,7 @@
       return;
     }
     // A custom category needs a header.
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < tpl.slots.length; i++) {
       if (slots[i].categoryId === 'custom' && !slots[i].customHeader.trim()) {
         showMessage('Photo ' + (i + 1) + ' uses Custom — please enter a header.', 'error');
         ui[i].header.focus();
@@ -254,7 +303,7 @@
     setLoading(true, 'Preparing PNG…');
     // Let the spinner paint before the heavy render.
     setTimeout(function () {
-      X.exportPng(template, slotsForRender(), subtitle).then(function (r) {
+      X.exportPng(tpl, template, slotsForRender(), subtitle).then(function (r) {
         showMessage('Downloaded ' + r.name + ' (' + r.width + ' × ' + r.height + ' px).', 'info');
       }).catch(function () {
         showMessage('The PNG could not be created on this device. Try a smaller browser window or another browser.', 'error');
@@ -294,16 +343,16 @@
   resetBtn.addEventListener('click', reset);
   window.addEventListener('beforeunload', function () { slots.forEach(function (s) { IH.release(s.photo); }); });
 
-  setLoading(true, 'Loading template…');
-  R.loadAssets().then(function (img) {
-    template = img;
-    setLoading(false);
-    redraw();
-  }).catch(function (err) {
-    setLoading(false);
-    showMessage(err.message + ' If you opened this file directly, serve the folder from a web server or GitHub Pages.', 'error');
+  TPL.list.forEach(function (t) {
+    var o = document.createElement('option');
+    o.value = t.id; o.textContent = t.label;
+    templateSelect.appendChild(o);
   });
+  templateSelect.addEventListener('change', function () { setTemplate(templateSelect.value); });
+  applyTemplateToCards();
+  refreshHeading();
+  setTemplate(tpl.id);
 
   // Exposed for automated tests.
-  window.__app = { slots: slots, setPhoto: setPhoto, redraw: redraw };
+  window.__app = { slots: slots, setPhoto: setPhoto, setTemplate: setTemplate, redraw: redraw };
 })();

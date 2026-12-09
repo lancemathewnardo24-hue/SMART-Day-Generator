@@ -8,14 +8,14 @@
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
-  /* e.g. "Mid of Day Activity" -> SMART_SM_CEBU_MID_OF_DAY_2026-12-07.png,
-     "Start of Day Activity" -> SMART_SM_CEBU_START_OF_DAY_2026-12-07.png */
-  function filename(subtitle) {
+  /* e.g. Cebu + "Mid of Day Activity"  -> SMART_SM_CEBU_MID_OF_DAY_2026-12-07.png
+          Ormoc + "Start of Day Activity" -> SMART_SM_ORMOC_START_OF_DAY_2026-12-07.png */
+  function filename(subtitle, prefix) {
     var d = new Date();
     var slug = String(subtitle || 'Mid of Day Activity').toUpperCase()
       .replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/_ACTIVITY$/, '');
     if (!slug) slug = 'REPORT';
-    return 'SMART_SM_CEBU_' + slug.slice(0, 50) + '_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.png';
+    return (prefix || 'SMART_SM_CEBU') + '_' + slug.slice(0, 50) + '_' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.png';
   }
 
   function toBlob(canvas) {
@@ -47,10 +47,10 @@
   }
 
   /* Renders at full resolution on a throwaway canvas and downloads it. */
-  function exportPng(template, slots, subtitle) {
+  function exportPng(tpl, bg, slots, subtitle) {
     var attempt = function (i) {
       var canvas = document.createElement('canvas');
-      SMART.Renderer.render(canvas, EXPORT_WIDTHS[i], template, slots, subtitle);
+      SMART.Renderer.render(canvas, EXPORT_WIDTHS[i], tpl, bg, slots, subtitle);
       return toBlob(canvas).then(function (blob) {
         canvas.width = canvas.height = 0;     // free memory
         return { blob: blob, width: EXPORT_WIDTHS[i] };
@@ -60,7 +60,7 @@
       });
     };
     return attempt(0).then(function (r) {
-      var name = filename(subtitle);
+      var name = filename(subtitle, tpl.filePrefix);
       download(r.blob, name);
       return { name: name, width: r.width, height: Math.round(r.width * SMART.Renderer.PAGE.h / SMART.Renderer.PAGE.w) };
     });

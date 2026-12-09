@@ -11,63 +11,84 @@
 (function (global) {
   'use strict';
 
-  var PAGE = { w: 595.2756, h: 841.8898 };
-
-  // Photo windows (pt, origin top-left). Measured from the PDF clip paths.
-  var WIN_W = 238.2987, WIN_H = 200.3156, WIN_R = 12.75;
-  var WINDOWS = [
-    { x: 41.6347,  y: 234.8188 },
-    { x: 315.3419, y: 234.8188 },
-    { x: 41.6347,  y: 511.6015 },
-    { x: 315.3419, y: 511.6015 }
-  ].map(function (p) { return { x: p.x, y: p.y, w: WIN_W, h: WIN_H, r: WIN_R }; });
-
-  // Text, measured from the PDF text objects.
-  var TEXT = {
-    color: '#FFF5ED',            // rgb(1, .9608, .9294) in the PDF
-    headerSize: 18.7774,         // Open Sans ExtraBold
-    captionSize: 16.7775,        // Open Sans Regular
-    headerToCaption: 18.2800,    // baseline distance, header -> caption
-    capHeight: 0.714,            // Open Sans cap height (em)
-    bandCenterY: [210.24, 210.24, 487.02, 487.02], // visual centre of title band
-    bandHeight: 42,              // usable height inside the band (pt)
-    maxWidth: 232                // usable width inside the card (pt)
-  };
-  var HEADER_UPPERCASE = true;   // the template's sample header is uppercase
-
-  var FONT_HEADER = '800 100px "Open Sans", "Segoe UI", Arial, sans-serif';
-  var FONT_CAPTION = '400 100px "Open Sans", "Segoe UI", Arial, sans-serif';
-
-  // The PDF sets every glyph pair with a constant -0.040039 em adjustment and
-  // no kerning, so text is laid out glyph by glyph the same way here.
-  var LETTER_SPACING = -0.040039;   // em
+  /* Template-driven canvas renderer.
+   *
+   * All geometry lives in templates.js, in PDF points on the original A4 page,
+   * so the preview and the exported PNG use identical coordinates at any
+   * resolution. Backgrounds are the original PDF with only the sample photos,
+   * sample text and subtitle removed.
+   */
+  var PAGE = SMART.Templates.PAGE;
+  var DEFAULT_SUBTITLE = 'Mid of Day Activity';
 
   var measureCtx = document.createElement('canvas').getContext('2d');
   var advCache = {};
-  function glyphAdvance(ch, weightFont) {      // advance of one glyph at 100px
-    var key = weightFont + '|' + ch;
+  function glyphAdvance(ch, font) {            // advance of one glyph at 100px
+    var key = font + '|' + ch;
     if (advCache[key] === undefined) {
-      measureCtx.font = weightFont;
+      measureCtx.font = font;
       advCache[key] = measureCtx.measureText(ch).width;
     }
     return advCache[key];
   }
   function glyphs(str) { return Array.from(str); }
-  function textWidth(str, weightFont, sizePt, spacing) {
-    if (spacing === undefined) spacing = LETTER_SPACING;
-    var g = glyphs(str), w = 0;
-    for (var i = 0; i < g.length; i++) w += glyphAdvance(g[i], weightFont) * sizePt / 100;
-    return w + spacing * sizePt * Math.max(0, g.length - 1);
+
+  /* Pair kerning at 100px, read from the browser's own font metrics:
+     width("ab") - width("a") - width("b") with kerning switched on. */
+  var kernCache = {};
+  function pairKern(a, b, font) {
+    var key = font + '|' + a + '|' + b;
+    if (kernCache[key] === undefined) {
+      measureCtx.font = font;
+      measureCtx.fontKerning = 'normal';
+      var k = measureCtx.measureText(a + b).width - measureCtx.measureText(a).width - measureCtx.measureText(b).width;
+      measureCtx.fontKerning = 'auto';
+      kernCache[key] = Math.abs(k) < 0.001 ? 0 : k;
+    }
+    return kernCache[key];
+  }
+
+  /* A style is {font, spacing (em), kerning}. Text is laid out glyph by glyph
+     with constant tracking, exactly like the PDFs' per-glyph TJ adjustments.
+     Templates whose PDF also applies the font's pair kerning (Raleway) set
+     `kerning: true`; the Cebu template's PDF has none, so it leaves it off. */
+  function advances(g, style, sizePt) {        // per-glyph advance incl. tracking, in pt
+    var out = [];
+    for (var i = 0; i < g.length; i++) {
+      var a = glyphAdvance(g[i], style.font);
+      if (style.kerning && i < g.length - 1) a += pairKern(g[i], g[i + 1], style.font);
+      out.push(a * sizePt / 100 + style.spacing * sizePt);
+    }
+    return out;
+  }
+  function textWidth(str, style, sizePt) {
+    var g = glyphs(str);
+    if (!g.length) return 0;
+    var adv = advances(g, style, sizePt), w = 0;
+    for (var i = 0; i < adv.length; i++) w += adv[i];
+    return w - style.spacing * sizePt;        // no tracking after the last glyph
+  }
+
+  /* Draw one line of text centred on centerX (pt) at baselineY (pt). */
+  function drawLine(ctx, text, style, sizePt, centerX, baselineY, s) {
+    ctx.font = style.font.replace('100px', (sizePt * s) + 'px');
+    ctx.textAlign = 'left';
+    var g = glyphs(text), adv = advances(g, style, sizePt);
+    var x = (centerX - textWidth(text, style, sizePt) / 2) * s;
+    for (var i = 0; i < g.length; i++) {
+      ctx.fillText(g[i], x, baselineY * s);
+      x += adv[i] * s;
+    }
   }
 
   /* Word-wrap into at most maxLines lines. Returns {lines, overflow}. */
-  function wrap(str, weightFont, sizePt, maxW, maxLines) {
+  function wrap(str, style, sizePt, maxW, maxLines) {
     var words = str.split(/\s+/).filter(Boolean);
     var lines = [], cur = '', overflow = false, i;
     function pushLong(word) {          // break a single over-long word
       var chunk = '';
       for (var c = 0; c < word.length; c++) {
-        if (textWidth(chunk + word[c], weightFont, sizePt) > maxW && chunk) {
+        if (textWidth(chunk + word[c], style, sizePt) > maxW && chunk) {
           lines.push(chunk); chunk = '';
         }
         chunk += word[c];
@@ -76,9 +97,9 @@
     }
     for (i = 0; i < words.length; i++) {
       var test = cur ? cur + ' ' + words[i] : words[i];
-      if (textWidth(test, weightFont, sizePt) <= maxW) { cur = test; continue; }
+      if (textWidth(test, style, sizePt) <= maxW) { cur = test; continue; }
       if (cur) { lines.push(cur); cur = ''; }
-      if (textWidth(words[i], weightFont, sizePt) > maxW) cur = pushLong(words[i]);
+      if (textWidth(words[i], style, sizePt) > maxW) cur = pushLong(words[i]);
       else cur = words[i];
     }
     if (cur) lines.push(cur);
@@ -86,52 +107,53 @@
     return { lines: lines, overflow: overflow };
   }
 
-  function ellipsize(line, weightFont, sizePt, maxW) {
-    if (textWidth(line, weightFont, sizePt) <= maxW) return line;
-    while (line.length > 1 && textWidth(line + '…', weightFont, sizePt) > maxW) {
+  function ellipsize(line, style, sizePt, maxW) {
+    if (textWidth(line, style, sizePt) <= maxW) return line;
+    while (line.length > 1 && textWidth(line + '\u2026', style, sizePt) > maxW) {
       line = line.slice(0, -1);
     }
-    return line.replace(/\s+$/, '') + '…';
+    return line.replace(/\s+$/, '') + '\u2026';
   }
 
   /* Lay out the header + caption block for one slot, in pt.
-     Returns [{text, font, size, baseline}] with baselines already centred
+     Returns [{text, style, size, baseline}] with baselines already centred
      in the title band. Pure function => identical for preview and export. */
-  function layoutText(slotIndex, header, caption) {
+  function layoutText(tpl, slotIndex, header, caption) {
+    var T = tpl.text, sl = tpl.slots[slotIndex];
     header = (header || '').replace(/\s+/g, ' ').trim();
     caption = (caption || '').replace(/\s+/g, ' ').trim();
-    if (HEADER_UPPERCASE) header = header.toUpperCase();
+    if (T.uppercaseHeader) header = header.toUpperCase();
     if (!header && !caption) return [];
 
     var best = null;
     for (var k = 1; k >= 0.45; k -= 0.05) {
-      var hs = TEXT.headerSize * k, cs = TEXT.captionSize * k;
-      var hw = header ? wrap(header, FONT_HEADER, hs, TEXT.maxWidth, 2) : { lines: [], overflow: false };
-      var cw = caption ? wrap(caption, FONT_CAPTION, cs, TEXT.maxWidth, 2) : { lines: [], overflow: false };
+      var hs = sl.headerSize * k, cs = sl.captionSize * k;
+      var hw = header ? wrap(header, T.header, hs, sl.maxWidth, 2) : { lines: [], overflow: false };
+      var cw = caption ? wrap(caption, T.caption, cs, sl.maxWidth, 2) : { lines: [], overflow: false };
       var lastK = k <= 0.46;
       if (!lastK && (hw.overflow || cw.overflow)) continue;
       best = build(hw.lines, cw.lines, hs, cs, k, lastK);
-      if (best.height <= TEXT.bandHeight || lastK) break;
+      if (best.height <= sl.bandHeight || lastK) break;
     }
 
     function build(hLines, cLines, hs, cs, kk, truncate) {
       var out = [], y = 0, hGap = hs * 1.12, cGap = cs * 1.2;
       if (truncate) {
-        hLines = hLines.slice(0, 2).map(function (l) { return ellipsize(l, FONT_HEADER, hs, TEXT.maxWidth); });
-        cLines = cLines.slice(0, 2).map(function (l) { return ellipsize(l, FONT_CAPTION, cs, TEXT.maxWidth); });
+        hLines = hLines.slice(0, 2).map(function (l) { return ellipsize(l, T.header, hs, sl.maxWidth); });
+        cLines = cLines.slice(0, 2).map(function (l) { return ellipsize(l, T.caption, cs, sl.maxWidth); });
       }
       hLines.forEach(function (l, i) {
-        out.push({ text: l, font: FONT_HEADER, size: hs, baseline: y });
+        out.push({ text: l, style: T.header, size: hs, baseline: y });
         if (i < hLines.length - 1) y += hGap;
       });
       cLines.forEach(function (l, i) {
-        if (i === 0) y += hLines.length ? TEXT.headerToCaption * kk : 0;
+        if (i === 0) y += hLines.length ? sl.headerToCaption * kk : 0;
         else y += cGap;
-        out.push({ text: l, font: FONT_CAPTION, size: cs, baseline: y });
+        out.push({ text: l, style: T.caption, size: cs, baseline: y });
       });
-      var top = out[0].baseline - out[0].size * TEXT.capHeight;
+      var top = out[0].baseline - out[0].size * T.capHeight;
       var bottom = out[out.length - 1].baseline;
-      var shift = TEXT.bandCenterY[slotIndex] - (top + bottom) / 2;
+      var shift = sl.bandCenterY - (top + bottom) / 2;
       out.forEach(function (o) { o.baseline += shift; });
       out.height = bottom - top;
       return out;
@@ -172,115 +194,106 @@
     ctx.restore();
   }
 
-  function drawText(ctx, lines, win, s) {
+  function drawSlotText(ctx, tpl, lines, slotIndex, s) {
     if (!lines || !lines.length) return;
-    var cx = (win.x + win.w / 2) * s;
+    var cx = tpl.slots[slotIndex].textCenterX;
     ctx.save();
-    ctx.fillStyle = TEXT.color;
-    ctx.textAlign = 'center';
+    ctx.fillStyle = tpl.text.color;
     ctx.textBaseline = 'alphabetic';
-    lines.forEach(function (l) {
-      ctx.font = l.font.replace('100px', (l.size * s) + 'px');
-      ctx.textAlign = 'left';
-      var g = glyphs(l.text);
-      var x = cx - textWidth(l.text, l.font, l.size) * s / 2;
-      for (var i = 0; i < g.length; i++) {
-        ctx.fillText(g[i], x, l.baseline * s);
-        x += (glyphAdvance(g[i], l.font) * l.size / 100 + LETTER_SPACING * l.size) * s;
-      }
-    });
+    lines.forEach(function (l) { drawLine(ctx, l.text, l.style, l.size, cx, l.baseline, s); });
     ctx.restore();
   }
 
-  /* Report subtitle ("MID OF DAY ACTIVITY" in the original PDF).
-     Poppins Medium 34.66 pt, #0398A4, centred on the page, no letter-spacing
-     or kerning adjustments. Measured from the PDF text object. If a custom
-     title is too wide it is scaled down to fit. */
-  var SUBTITLE = {
-    font: '500 100px Poppins, "Segoe UI", Arial, sans-serif',
-    color: '#0398A4',
-    size: 34.6641,
-    baseline: 167.57,
-    centerX: 292.70,            // centre of the original title block (not the page centre)
-    maxWidth: 500
-  };
-  var DEFAULT_SUBTITLE = 'Mid of Day Activity';
-
-  function drawSubtitle(ctx, text, s) {
+  /* Report subtitle ("MID OF DAY ACTIVITY" in the original PDFs). Font, size,
+     colour, tracking and position come from the template. A custom title that
+     is too wide is scaled down to fit. */
+  function drawSubtitle(ctx, tpl, text, s) {
+    var St = tpl.subtitle;
     text = (text || '').replace(/\s+/g, ' ').trim().toUpperCase();
     if (!text) return;
-    var size = SUBTITLE.size;
-    var w = textWidth(text, SUBTITLE.font, size, 0);
-    if (w > SUBTITLE.maxWidth) { size *= SUBTITLE.maxWidth / w; w = SUBTITLE.maxWidth; }
+    var style = { font: St.font, spacing: St.spacing, kerning: !!St.kerning };
+    var size = St.size;
+    var w = textWidth(text, style, size);
+    if (w > St.maxWidth) size *= St.maxWidth / w;
     ctx.save();
-    ctx.fillStyle = SUBTITLE.color;
-    ctx.textAlign = 'left';
+    ctx.fillStyle = St.color;
     ctx.textBaseline = 'alphabetic';
-    ctx.font = SUBTITLE.font.replace('100px', (size * s) + 'px');
-    var g = glyphs(text);
-    var x = (SUBTITLE.centerX - w / 2) * s;
-    for (var i = 0; i < g.length; i++) {
-      ctx.fillText(g[i], x, SUBTITLE.baseline * s);
-      x += glyphAdvance(g[i], SUBTITLE.font) * size / 100 * s;
-    }
+    drawLine(ctx, text, style, size, St.centerX, St.baseline, s);
     ctx.restore();
   }
 
-  /* slots: array of 4 {photo, zoom, offX, offY, header, caption}
-     template: loaded Image. subtitle: report subtitle text.
-     Canvas is resized to width x (width*H/W). */
-  function render(canvas, width, template, slots, subtitle) {
+  /* tpl: template definition, bg: its loaded background Image,
+     slots: [{photo, zoom, offX, offY, header, caption}] (first tpl.slots.length used),
+     subtitle: report subtitle text. Canvas is resized to width x (width*H/W). */
+  function render(canvas, width, tpl, bg, slots, subtitle) {
     var s = width / PAGE.w;
-    // Use the template's own pixel aspect so 2481 wide => exactly 3508 high.
-    var height = Math.round(width * template.naturalHeight / template.naturalWidth);
+    // Use the background's own pixel aspect so 2481 wide => exactly 3508 high.
+    var height = Math.round(width * bg.naturalHeight / bg.naturalWidth);
     canvas.width = Math.round(width);
     canvas.height = height;
     var ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(template, 0, 0, canvas.width, canvas.height);
-    drawSubtitle(ctx, subtitle === undefined ? DEFAULT_SUBTITLE : subtitle, s);
-    for (var i = 0; i < 4; i++) {
+    ctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
+    drawSubtitle(ctx, tpl, subtitle === undefined ? DEFAULT_SUBTITLE : subtitle, s);
+    for (var i = 0; i < tpl.slots.length; i++) {
       var slot = slots[i];
-      drawPhoto(ctx, slot, WINDOWS[i], s);
-      drawText(ctx, layoutText(i, slot.header, slot.caption), WINDOWS[i], s);
+      drawPhoto(ctx, slot, tpl.slots[i].win, s);
+      drawSlotText(ctx, tpl, layoutText(tpl, i, slot.header, slot.caption), i, s);
     }
     return canvas;
   }
 
-  /* Load the template and fonts. Resolves when drawing is safe. */
-  function loadAssets() {
-    var latin = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD';
-    var ext = 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF';
-    var defs = [
-      ['latin-800-normal', '800', latin], ['latin-ext-800-normal', '800', ext],
-      ['latin-400-normal', '400', latin], ['latin-ext-400-normal', '400', ext]
-    ];
-    var fontLoads = defs.map(function (d) {
-      var face = new FontFace('Open Sans', 'url(assets/fonts/open-sans-' + d[0] + '.woff2) format("woff2")',
-        { weight: d[1], style: 'normal', unicodeRange: d[2] });
-      document.fonts.add(face);
-      return face.load();
+  /* ---------- assets ---------- */
+  var LATIN = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD';
+  var EXT = 'U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF';
+  // family, weight, file stem (latin / latin-ext files are loaded for each)
+  var FONTS = [
+    ['Open Sans', '800', 'open-sans-%-800-normal'],
+    ['Open Sans', '400', 'open-sans-%-400-normal'],
+    ['Poppins', '500', 'poppins-%-500-normal'],
+    ['Raleway', '900', 'raleway-%-900-normal'],
+    ['Raleway', '500', 'raleway-%-500-normal']
+  ];
+  var fontsPromise = null;
+  function loadFonts() {
+    if (fontsPromise) return fontsPromise;
+    var loads = [];
+    FONTS.forEach(function (f) {
+      ['latin', 'latin-ext'].forEach(function (part) {
+        var url = 'assets/fonts/' + f[2].replace('%', part) + '.woff2';
+        var face = new FontFace(f[0], 'url(' + url + ') format("woff2")',
+          { weight: f[1], style: 'normal', unicodeRange: part === 'latin' ? LATIN : EXT });
+        document.fonts.add(face);
+        loads.push(face.load());
+      });
     });
-    ['latin', 'latin-ext'].forEach(function (name) {
-      var face = new FontFace('Poppins', 'url(assets/fonts/poppins-' + name + '-500-normal.woff2) format("woff2")',
-        { weight: '500', style: 'normal', unicodeRange: name === 'latin' ? latin : ext });
-      document.fonts.add(face);
-      fontLoads.push(face.load());
-    });
-    var tpl = new Promise(function (resolve, reject) {
-      var img = new Image();
-      img.onload = function () { resolve(img); };
-      img.onerror = function () { reject(new Error('Template background could not be loaded.')); };
-      img.src = 'assets/template-background.png';
-    });
-    return Promise.all([tpl, Promise.all(fontLoads)]).then(function (r) { return r[0]; });
+    fontsPromise = Promise.all(loads);
+    fontsPromise.catch(function () { fontsPromise = null; });
+    return fontsPromise;
+  }
+
+  var bgCache = {};
+  function loadBackground(tpl) {
+    if (!bgCache[tpl.id]) {
+      bgCache[tpl.id] = new Promise(function (resolve, reject) {
+        var img = new Image();
+        img.onload = function () { resolve(img); };
+        img.onerror = function () { delete bgCache[tpl.id]; reject(new Error('The template "' + tpl.label + '" could not be loaded.')); };
+        img.src = tpl.background;
+      });
+    }
+    return bgCache[tpl.id];
+  }
+
+  /* Loads the fonts and the template's background. Resolves with the Image. */
+  function loadAssets(tpl) {
+    return Promise.all([loadBackground(tpl), loadFonts()]).then(function (r) { return r[0]; });
   }
 
   global.SMART = global.SMART || {};
   global.SMART.Renderer = {
-    PAGE: PAGE, WINDOWS: WINDOWS, TEXT: TEXT, SUBTITLE: SUBTITLE,
-    render: render, loadAssets: loadAssets, layoutText: layoutText
+    PAGE: PAGE, render: render, loadAssets: loadAssets, layoutText: layoutText
   };
 })(window);
