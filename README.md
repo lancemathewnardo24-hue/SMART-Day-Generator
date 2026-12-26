@@ -1,11 +1,13 @@
 # SMART SM — Mid of Day / Start of Day Activity Generator
 
-A free, static web app with two report templates: **SM Cebu (Kiosk)** with four photos and **SM Ormoc** with three photos. Upload the photos, choose an activity category for each, preview the report, and download it as a high-resolution PNG. Everything runs in the browser: no server, no login, no uploads, nothing stored.
+A free, static web app with two report templates: **SM Cebu** with four photos and **SM Ormoc** with three photos. Upload the photos, choose an activity category for each, preview the report, and download it as a high-resolution PNG. Everything runs in the browser: no server, no login, no uploads, nothing stored.
 
 ## How to use
 
 1. Open the site.
-2. Choose the **Template** (SM Cebu (Kiosk) = four photos, SM Ormoc = three photos: one wide on top, two below). The page shows only the photo cards that template has.
+2. Choose the **Template** (SM Cebu = four photos, SM Ormoc = three photos: one wide on top, two below, **SM Cebu with Manpower** = three photos plus Manpower, Checklist, Operational Notes and Date panels). The page shows only the photo cards that template has.
+   Then pick **Number of photos** if you need fewer (Cebu: 4, 3, 2 or 1; Ormoc: 3, 2 or 1). The report re-lays itself out: with three on Cebu the bottom photo is centered; with two on Cebu the photos are stacked and centered; one photo is centered on the page. On Ormoc the wide photo stays on top and a second photo is centered below it. Photos you already added stay in their cards, so raising the count again brings them back.
+   For the Manpower template a **Report details** box appears: the panel/checklist/notes titles, four *role : name* rows for Manpower, four checklist items, the operational notes and the date (defaults to today). Rows or items left empty are simply left out, together with their icon; filled ones fill the panel from the top. Long text shrinks to fit, and notes that are still too long end with "…". This template always has three photos, so the photo-count box is locked.
 3. Choose the **Report title** (Mid of Day Activity, Start of Day Activity, or Custom) — this is the subtitle under the report name.
 4. Add a photo to each card (click, or drag and drop). JPG, PNG and WEBP are supported.
 5. Pick a category for each photo: *Wear Complete Uniform*, *Opening Shift*, *Payment Kiosk*, *Frontline Counter*, or *Custom*.
@@ -35,6 +37,8 @@ smart-midday-generator/
     templates/
       smart-sm-cebu-kiosk.png   cleaned Cebu template from the PDF
       smart-sm-ormoc.png        cleaned Ormoc template from the PDF
+      smart-sm-cebu-manpower.png, icon-person-1..4.png, icon-check-1..4.png   Manpower template + its 8 original-pixel icons
+      smart-sm-cebu-kiosk-3/-2/-1.png, smart-sm-ormoc-2/-1.png   reduced photo-count layouts
     fonts/                      Open Sans 400/800, Poppins 500, Raleway 500/900 (woff2) + license
   css/style.css                 app UI only (not the report)
   js/
@@ -45,6 +49,8 @@ smart-midday-generator/
     png-exporter.js             canvas.toBlob() + download
     app.js                      UI wiring
   tools/make_template.py        how the templates were produced (not needed to run the site)
+  tools/make_layouts.py         how the 1/2/3-photo layouts were produced
+  tools/make_template_sod.py    how the Manpower template and its icons were produced
   README.md
   .gitignore
 ```
@@ -86,7 +92,8 @@ Then open <http://localhost:8000>.
 - [ ] Custom with a caption: header above caption, no quotation marks added.
 - [ ] Long headers/captions shrink or wrap inside the title band.
 - [ ] Switching Template shows the right number of cards, labels and preview; photos already added are kept.
-- [ ] Download is disabled until every photo of the selected template is present; Custom with an empty header is blocked with a message.
+- [ ] Number of photos: every count on both templates shows the right cards and labels, the preview and PNG match, photos stay when the count goes down and up again, the count is remembered per template, and Reset returns to the full layout.
+- [ ] Download is disabled until every photo of the selected layout is present; Custom with an empty header is blocked with a message.
 - [ ] Downloaded PNG is 2481 × 3508 and matches the preview, for both templates; the file name uses SMART_SM_CEBU or SMART_SM_ORMOC.
 - [ ] Report title switches between Mid of Day / Start of Day / Custom; Custom with an empty title is blocked; the file name follows the title.
 - [ ] Reset clears photos, categories, custom text and the report title (the chosen template stays).
@@ -95,6 +102,14 @@ Then open <http://localhost:8000>.
 ## Privacy
 
 Photos are decoded and drawn locally with the Canvas API. Nothing is sent to a server or saved; temporary object URLs are revoked when a photo is replaced, removed or the page closes.
+
+## The Manpower template
+
+`tools/make_template_sod.py` removes only what the app now draws live (sample photos, header/caption text, subtitle, the three panel headings, the manpower / checklist / notes / date text and the eight small icons). The logo, title, frames, panels, the "Manpower" and "DATE" labels and the footer art are original pixels. The eight icons are rendered from their own PDF objects as transparent PNGs at 300 dpi and drawn back at the exact original positions, so a full report is pixel-identical to the PDF around them. Text positions, sizes and colors come from the PDF's own text operators; against the PDF's sample text every item lands within 1 px at 300 dpi. The PDF's panel heading reads "OPERATINAL NOTES" (a typo); the default here is the corrected "OPERATIONAL NOTES" and every heading is editable.
+
+## Reduced photo-count layouts
+
+Nothing is redrawn: `tools/make_layouts.py` drops the unused cards from the PDF and only translates the kept ones, then renders 300 dpi. The full-count backgrounds (4 on Cebu, 3 on Ormoc) are untouched and give pixel-identical output to before. One small retouch applies to the reduced backgrounds only: the PDF's background image has faint outlines of the empty card slots baked in (hidden behind cards in the full layouts), so that area is smoothed out to avoid empty-looking frames. The dx/dy offsets are stored in `layouts` in `js/templates.js`.
 
 ## Adding another template
 
