@@ -36,7 +36,7 @@
   var CEBU = {
     id: 'cebu',
     siteName: 'CEBU',
-    label: 'SM Cebu (Kiosk)',
+    label: 'SM Cebu',
     background: 'assets/templates/smart-sm-cebu-kiosk.png',
     filePrefix: 'SMART_SM_CEBU',
     slotLabels: ['Photo 1 (top left)', 'Photo 2 (top right)', 'Photo 3 (bottom left)', 'Photo 4 (bottom right)'],
